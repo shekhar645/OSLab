@@ -2,6 +2,8 @@
 #include "scheduling/scheduler.hpp"
 #include "memory/page_replacement.hpp"
 #include "disk/disk_scheduler.hpp"
+#include "allocation/allocator.hpp"
+#include "deadlock/banker.hpp"
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -128,6 +130,69 @@ crow::response diskApi(const crow::request& req) {
         return crow::response(out);
     } catch(const std::exception& e) { return crow::response(400,e.what()); }
 }
+wvalue::list jsonInts(const std::vector<int>& values) {
+    wvalue::list list;
+    for(int x:values) list.push_back(wvalue(x));
+    return list;
+}
+crow::response allocationApi(const crow::request& req) {
+    try {
+        auto b=parseBody(req);
+        if(!b.has("total") || !b.has("events") || !b.has("algorithm"))
+            throw std::invalid_argument("Missing allocation settings.");
+        int total=readInt(b["total"],1,100000);
+        const auto& input=b["events"];
+        if(input.t()!=crow::json::type::List || input.size()==0 || input.size()>100)
+            throw std::invalid_argument("Enter 1 to 100 events.");
+        std::vector<oslab::AllocationEvent> events;
+        for(const auto& e:input) {
+            if(e.t()!=crow::json::type::Object || !e.has("operation") || !e.has("owner"))
+                throw std::invalid_argument("Invalid memory event.");
+            auto op=readText(e["operation"]);
+            int size=op=="alloc" && e.has("size") ? readInt(e["size"],1,total) : 0;
+            events.push_back({op,readText(e["owner"]),size});
+        }
+        auto r=oslab::simulateAllocation(total,events,readText(b["algorithm"]));
+        wvalue out; wvalue::list steps;
+        for(const auto& s:r.steps) {
+            wvalue row; wvalue::list blocks;
+            for(const auto& block:s.blocks) {
+                wvalue x; x["start"]=block.start; x["size"]=block.size; x["owner"]=block.owner;
+                blocks.push_back(std::move(x));
+            }
+            row["operation"]=s.event.operation; row["owner"]=s.event.owner; row["size"]=s.event.size;
+            row["success"]=s.success; row["message"]=s.message;
+            row["freeMemory"]=s.freeMemory; row["largestHole"]=s.largestHole; row["usedMemory"]=s.usedMemory;
+            row["blocks"]=std::move(blocks); steps.push_back(std::move(row));
+        }
+        out["steps"]=std::move(steps); out["total"]=total;
+        return crow::response(out);
+    } catch(const std::exception& e) { return crow::response(400,e.what()); }
+}
+oslab::Matrix readMatrix(const rvalue& x) {
+    if(x.t()!=crow::json::type::List || x.size()==0 || x.size()>12)
+        throw std::invalid_argument("Invalid matrix.");
+    oslab::Matrix out;
+    for(const auto& row:x) out.push_back(readList(row,0,10000));
+    return out;
+}
+crow::response bankerApi(const crow::request& req) {
+    try {
+        auto b=parseBody(req);
+        if(!b.has("allocation") || !b.has("maximum") || !b.has("available"))
+            throw std::invalid_argument("Missing resource matrices.");
+        auto r=oslab::checkSafety(readMatrix(b["allocation"]),readMatrix(b["maximum"]),readList(b["available"],0,10000));
+        wvalue out; wvalue::list need,steps;
+        for(const auto& row:r.need) { wvalue item; item=jsonInts(row); need.push_back(std::move(item)); }
+        for(const auto& s:r.steps) {
+            wvalue x; x["process"]=s.process; x["before"]=jsonInts(s.workBefore); x["after"]=jsonInts(s.workAfter);
+            steps.push_back(std::move(x));
+        }
+        out["safe"]=r.safe; out["sequence"]=jsonInts(r.sequence); out["unfinished"]=jsonInts(r.unfinished);
+        out["need"]=std::move(need); out["steps"]=std::move(steps);
+        return crow::response(out);
+    } catch(const std::exception& e) { return crow::response(400,e.what()); }
+}
 }
 int main() {
     crow::SimpleApp app;
@@ -143,5 +208,9 @@ int main() {
         ([](const crow::request& req){return pageApi(req);});
     CROW_ROUTE(app,"/api/disk").methods(crow::HTTPMethod::Post)
         ([](const crow::request& req){return diskApi(req);});
+    CROW_ROUTE(app,"/api/allocation").methods(crow::HTTPMethod::Post)
+        ([](const crow::request& req){return allocationApi(req);});
+    CROW_ROUTE(app,"/api/banker").methods(crow::HTTPMethod::Post)
+        ([](const crow::request& req){return bankerApi(req);});
     app.bindaddr("127.0.0.1").port(18080).run();
 }

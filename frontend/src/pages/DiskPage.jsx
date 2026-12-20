@@ -13,19 +13,20 @@ export default function DiskPage(){
     try{setResult(await post('disk',{requests:parseSequence(requests,Number(max)),head:Number(head),maxCylinder:Number(max),direction,algorithm:algo}))}catch(e){setError(e.message)}finally{setBusy(false)}
   }
   return <div>
-    <PageHeading title="Disk Scheduling" description="Compare how head movement and request ordering affect seek distance."/>
-    <form className="panel" onSubmit={run}><fieldset disabled={busy}>
-      <div className="panel-head"><h2>Disk workload</h2><button className="secondary" type="button" onClick={()=>{setRequests(initial);setHead('53');setMax('199');setDirection('up');setAlgo('FCFS');setResult(null);setError('')}}>Reset example</button></div>
+    <PageHeading title="Disk scheduling" description="Compare how head movement and request ordering affect seek distance."/>
+    <div className="workbench"><form className="panel configuration" onSubmit={run}><fieldset disabled={busy}>
+      <div className="panel-head"><h2>Disk workload</h2><button className="secondary" type="button" onClick={()=>{setRequests(initial);setHead('53');setMax('199');setDirection('up');setAlgo('FCFS');setResult(null);setError('')}}>Reset</button></div>
       <label>Request queue<textarea rows={3} required value={requests} onChange={e=>change(setRequests,e.target.value)}/></label>
       <div className="controls"><label>Algorithm<select value={algo} onChange={e=>change(setAlgo,e.target.value)}>{algorithms.map(a=><option key={a} value={a}>{labels[a]||a}</option>)}</select></label><label>Initial head<input type="number" min="0" max={max} required value={head} onChange={e=>change(setHead,e.target.value)}/></label><label>Maximum cylinder<input type="number" min="1" max="100000" required value={max} onChange={e=>change(setMax,e.target.value)}/></label><label>Direction<select value={direction} onChange={e=>change(setDirection,e.target.value)}><option value="up">Toward higher cylinders</option><option value="down">Toward lower cylinders</option></select></label></div>
       <div className="actions"><button type="submit">{busy?'Simulating…':'Run simulation'}</button></div>
     </fieldset></form>
-    <ErrorNotice error={error}/>
+    <div className="results-column"><ErrorNotice error={error}/>
     {result?<section className="panel">
       <h2>Head movement</h2><div className="metrics"><Metric label="Total movement" value={result.movement} unit=" cylinders"/><Metric label="Requests served" value={result.path.filter(s=>s.kind==='request').length}/><Metric label="Path points" value={result.path.length}/></div>
       <h3>Execution order</h3><div className="sequence">{result.path.map((s,i)=><div key={i} className={'chip '+(s.kind==='request'?'':'boundary')} title={s.kind}>{i>0&&<span className="arrow">→ </span>}{s.cylinder}<small>{s.kind}</small></div>)}</div>
       <h3>Seek distances</h3>{result.path.slice(1).map((s,i)=>{const before=result.path[i].cylinder,d=Math.abs(s.cylinder-before);return <div className="bar-row" key={i}><span>{before} → {s.cylinder} <small>({s.kind})</small></span><div className="bar-track"><div style={{width:`${d/Number(max)*100}%`}}/></div><strong>{d}</strong></div>})}
       <p className="hint">SCAN variants stop when all requests are served. Physical circular wrap distance is included. FCFS and SSTF ignore initial direction.</p>
     </section>:!error&&<EmptyState text="Run the workload to visualize the disk head’s path."/>}
+    </div></div>
   </div>
 }

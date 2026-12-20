@@ -1,66 +1,61 @@
-# OSLab — Systems Simulation | Upgrade 01
+# OSLab — Operating Systems Simulation | Upgrade 02
 
-This incremental upgrade is for the existing Windows project CPU-Scheduler after Step 15.
-It requires the original Crow header and MSYS2 UCRT64 compiler/Asio already installed, the tested scheduling/algorithms.cpp and scheduler.hpp from Step 15, and the existing Vite project with its proxy to http://127.0.0.1:18080. It does not overwrite those files or package.json.
+Applies to the working CPU-Scheduler folder after Upgrade 01. Preserves your installed Crow v1.3.4 header,
+MSYS2 UCRT64/Asio and Vite project (package.json and vite.config.js are unchanged); uses the tested original
+scheduling/algorithms.cpp and scheduler.hpp. The ZIP contains no executables or node_modules.
 
-## What is new
-- CPU scheduling: FCFS, SJF, SRTF, Round Robin, preemptive and non-preemptive priority; ready queue scheduling in C++.
-- CPU comparison: six requests to the C++ engine with the same workload, waiting/turnaround/response charts and table.
-- Virtual memory: FIFO, LRU, Optimal, Clock with per-reference frame snapshots, page faults, hits and step navigation.
-- Disk scheduling: FCFS, SSTF, SCAN, C-SCAN, LOOK, C-LOOK; head movement and path.
-- Shared React layouts, independently mounted pages, live backend health indicator and responsive design.
-- Backward-compatible POST /api/fcfs; new POST /api/schedule, /api/pages, /api/disk; GET /api/health.
+New: first/best/worst fit variable-size allocation with releases and coalescing, Banker's safety algorithm,
+a compact light engineering-workstation UI, and Windows build/test scripts. CPU, virtual memory and disk
+scheduling remain available.
 
-## Install
+## Upgrade on Windows
 
-Stop the C++ and Vite terminals before extracting. From the third PowerShell terminal in the *project root*:
+1. Stop the backend and Vite terminals with Ctrl+C. Open a third terminal in the project's root.
+2. Checkpoint the current project:
+   git add .
+   git commit -m "OSLab upgrade 01 working checkpoint"
+3. Download the new ZIP. Extract into the existing project root, not into a nested directory:
+   Expand-Archive -Path "$HOME\Downloads\OSLab_Upgrade_02.zip" -DestinationPath "$HOME\Documents\CPU-Scheduler" -Force
+   (Use your actual Downloads location if different.)
+4. From the root:
+   .\test-oslab.bat
+   .\build-oslab.bat
+   .\backend\server.exe
+5. In a separate terminal:
+   cd "$HOME\Documents\CPU-Scheduler\frontend"
+   npm run dev
+6. Visit the Vite URL (normally localhost:5173). No new npm dependencies.
 
-    cd "$HOME\Documents\CPU-Scheduler"
-    git add .
-    git commit -m "Tested modular CPU engine checkpoint"
+## Verify
+- CPU: initial FCFS example runs against C++ automatically (average waiting 3.33, turnaround 6.67). Compare all six.
+- CPU/RR: default quantum 2; completion times P1=10, P2=9, P3=6.
+- Virtual memory: defaults with 3 frames; FIFO 10 faults, LRU 9, Optimal 7.
+- Disk: FCFS 640 cylinders, SSTF 236 for default request sequence.
+- Allocation: run default events; inspect previous/next events and free blocks. First-fit default final free memory = 530, largest hole 400.
+- Banker's algorithm: textbook example default should be safe, with five processes finishing.
+  Set all three available values to 0: this example should be unsafe. An unsafe state is not proof of an actual deadlock.
+- In frontend run: npm run build (and npm run lint, if desired).
 
-Extract ZIP directly into that existing directory, allowing replacement of the included files only. Do not create a nested OSLab_Upgrade_01 directory:
+## Architecture
+The C++ server uses /api/schedule, /api/pages, /api/disk, /api/allocation, /api/banker and /api/health.
+Each algorithm is implemented in an independent C++ module, with executable engine tests. React uses a shared
+API service and separate module pages. The original /api/fcfs continues to work.
+The frontend uses the backend timeline for preemptive algorithms and stores results locally while switching modules.
 
-    Expand-Archive -Path "$HOME\Downloads\OSLab_Upgrade_01.zip" -DestinationPath "$HOME\Documents\CPU-Scheduler" -Force
+## Scope and assumptions
+CPU: one processor, one burst, no context switching overhead. RR includes arrivals before requeue.
+Memory simulation: exact variable-size contiguous allocations; adjacent holes coalesce; internal fragmentation is
+zero in this model. Fragmented free memory = total free minus the largest hole. No buddy allocator yet.
+Virtual memory: -1 indicates an empty frame. Disk: stop once all requests are served; wrap movement is included.
+Banker's safety checks exact allocation/max/available matrices; not a full resource-request grant simulator
+or deadlock detection algorithm. All five modules are simulations, not live system controls.
+Concurrency, real OS monitor, filesystem, build-system modernization and CI are future upgrades.
 
-Use the actual download location if different.
+New C++ allocation and safety test suites were compiled and passed in the authoring environment;
+the previous page and disk tests passed again. Crow + Vite integration and Windows batch scripts need verification
+on your existing machine. No data is sent to an external server. For any compilation error, report the first error
+line and stop before further modifications.
 
-Test both new C++ engines:
-
-    g++ -std=c++17 -Wall -Wextra backend/memory/page_replacement.cpp backend/disk/disk_scheduler.cpp backend/tests/test_os_modules.cpp -o backend/tests/test_os_modules.exe
-    .\backend\tests\test_os_modules.exe
-
-Expected: Page replacement and disk scheduling tests passed!
-
-Compile the upgraded backend from the root:
-
-    g++ -std=c++17 -D_WIN32_WINNT=0x0A00 backend/server.cpp backend/scheduling/algorithms.cpp backend/memory/page_replacement.cpp backend/disk/disk_scheduler.cpp -o backend/server.exe -lws2_32 -lmswsock -pthread
-
-    .\backend\server.exe
-
-Keep it running on port 18080. Open a different terminal and start the frontend:
-
-    cd "$HOME\Documents\CPU-Scheduler\frontend"
-    npm run dev
-
-Open the localhost URL printed by Vite (normally 5173). No new npm dependencies are needed.
-
-## Smoke tests
-- CPU / FCFS: defaults average waiting 3.33, turnaround 6.67; Compare all six should show six rows.
-- CPU / Round Robin q=2: with default arrivals and bursts, process completion times 10, 9, 6 and Gantt segments 0–2 P1, 2–4 P2, 4–6 P3, 6–8 P1, 8–9 P2, 9–10 P1.
-- Virtual Memory: default stream with 3 frames, FIFO 10 faults, LRU 9, Optimal 7. Next/Previous inspect snapshots.
-- Disk / default FCFS: total movement 640; default SSTF: 236. Direction only affects SCAN/LOOK families.
-- Backend health: http://127.0.0.1:18080/api/health responds with JSON status ok.
-- In frontend: npm run build; npm run lint (if your scaffold includes a lint command).
-
-## Design notes and limitations
-All calculations are performed in C++; React handles inputs and presentation. CPU simulates one processor, one burst per process, no context switching overhead. Priority uses lower numeric values for higher priority. RR enqueues arrivals before requeuing the just-executed process. Page replacement uses -1 for empty frames. Disk sweep algorithms stop after the last request; the physical wrap distance is included. This is a simulator, not a real kernel scheduler. No memory allocation, synchronization, deadlock, filesystem or native system monitor module yet.
-
-The new page replacement and disk engines were compiled and tested, and the JS sequence parser was checked. The CPU engine was already tested on your computer in Step 15. The Crow server and React/Vite integration require your existing Windows dependencies and are not end-to-end verified in the creation environment. If a compile error or network error occurs, send the screenshot before editing additional files.
-
-## Next checkpoint
-After all three pages work, run from the root:
-    git add .
-    git commit -m "Add OSLab dashboard, CPU comparisons, virtual memory and disk simulation"
-
-Next: contiguous memory allocation + deadlock/Banker's algorithm, then concurrency, filesystem, native system monitor, CMake and CI.
+After all test suites and pages work:
+   git add .
+   git commit -m "OSLab compact workspace, allocation and Banker safety"
