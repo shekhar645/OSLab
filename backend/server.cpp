@@ -4,6 +4,9 @@
 #include "disk/disk_scheduler.hpp"
 #include "allocation/allocator.hpp"
 #include "deadlock/banker.hpp"
+#include "concurrency/sync_lab.hpp"
+#include "filesystem/fs_lab.hpp"
+#include "monitor/system_monitor.hpp"
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -193,6 +196,72 @@ crow::response bankerApi(const crow::request& req) {
         return crow::response(out);
     } catch(const std::exception& e) { return crow::response(400,e.what()); }
 }
+crow::response syncApi(const crow::request& req) {
+    try {
+        auto b=parseBody(req);
+        if(!b.has("mode")||!b.has("first")||!b.has("second")||!b.has("iterations"))
+            throw std::invalid_argument("Missing synchronization settings.");
+        auto mode=readText(b["mode"]);
+        int first=readInt(b["first"],1,4),second=readInt(b["second"],1,4);
+        oslab::SyncResult result;
+        if(mode=="PC"){
+            if(!b.has("capacity"))throw std::invalid_argument("Missing buffer capacity.");
+            result=oslab::producerConsumer(first,second,readInt(b["capacity"],1,12),readInt(b["iterations"],1,20));
+        }else if(mode=="RW"){
+            result=oslab::readersWriters(first,second,readInt(b["iterations"],1,10));
+        }else throw std::invalid_argument("Unknown synchronization mode.");
+        wvalue out; wvalue::list events;
+        for(const auto& e:result.events){
+            wvalue x;x["actor"]=e.actor;x["action"]=e.action;x["item"]=e.item;
+            x["readers"]=e.readers;x["writers"]=e.writers;x["value"]=e.value;x["buffer"]=jsonInts(e.buffer);
+            events.push_back(std::move(x));
+        }
+        out["events"]=std::move(events);out["produced"]=result.produced;out["consumed"]=result.consumed;
+        out["finalValue"]=result.finalValue;out["maxBuffered"]=result.maxBuffered;
+        return crow::response(out);
+    }catch(const std::exception& e){return crow::response(400,e.what());}
+}
+crow::response fsApi(const crow::request& req) {
+    try {
+        auto b=parseBody(req);
+        if(!b.has("total")||!b.has("events")||!b.has("policy"))throw std::invalid_argument("Missing file system settings.");
+        int total=readInt(b["total"],4,256);const auto& input=b["events"];
+        if(input.t()!=crow::json::type::List||input.size()==0||input.size()>60)throw std::invalid_argument("Enter 1–60 events.");
+        std::vector<oslab::FsEvent> events;
+        for(const auto& x:input){
+            if(x.t()!=crow::json::type::Object||!x.has("operation")||!x.has("path"))throw std::invalid_argument("Invalid file event.");
+            auto op=readText(x["operation"]);
+            int size=op=="create"&&x.has("size")?readInt(x["size"],1,total):0;
+            events.push_back({op,readText(x["path"]),size});
+        }
+        auto r=oslab::simulateFileSystem(total,events,readText(b["policy"]));
+        wvalue out;wvalue::list steps;
+        for(const auto& s:r.steps){
+            wvalue row;wvalue::list blocks,files,dirs;
+            for(const auto& b:s.blocks){wvalue x;x["owner"]=b.owner;x["index"]=b.index;blocks.push_back(std::move(x));}
+            for(const auto& f:s.files){wvalue x;x["path"]=f.path;x["data"]=jsonInts(f.data);x["indexBlock"]=f.indexBlock;files.push_back(std::move(x));}
+            for(const auto& d:s.directories)dirs.push_back(wvalue(d));
+            row["operation"]=s.event.operation;row["path"]=s.event.path;row["size"]=s.event.size;
+            row["success"]=s.success;row["message"]=s.message;row["blocks"]=std::move(blocks);
+            row["files"]=std::move(files);row["directories"]=std::move(dirs);steps.push_back(std::move(row));
+        }
+        out["steps"]=std::move(steps);out["total"]=total;
+        return crow::response(out);
+    }catch(const std::exception& e){return crow::response(400,e.what());}
+}
+crow::response systemApi(){
+    try{
+        auto s=oslab::readSystem();wvalue out;wvalue::list processes;
+        for(const auto& p:s.processes){
+            wvalue row;row["pid"]=static_cast<double>(p.pid);row["parent"]=static_cast<double>(p.parent);
+            row["threads"]=static_cast<double>(p.threads);row["name"]=p.name;processes.push_back(std::move(row));
+        }
+        out["platform"]=s.platform;out["cpuPercent"]=s.cpuPercent;out["logicalCpus"]=s.logicalCpus;
+        out["uptimeSeconds"]=s.uptimeSeconds;out["totalBytes"]=static_cast<double>(s.totalBytes);
+        out["availableBytes"]=static_cast<double>(s.availableBytes);out["processes"]=std::move(processes);
+        return crow::response(out);
+    }catch(const std::exception& e){return crow::response(503,e.what());}
+}
 }
 int main() {
     crow::SimpleApp app;
@@ -212,5 +281,10 @@ int main() {
         ([](const crow::request& req){return allocationApi(req);});
     CROW_ROUTE(app,"/api/banker").methods(crow::HTTPMethod::Post)
         ([](const crow::request& req){return bankerApi(req);});
+    CROW_ROUTE(app,"/api/sync").methods(crow::HTTPMethod::Post)
+        ([](const crow::request& req){return syncApi(req);});
+    CROW_ROUTE(app,"/api/filesystem").methods(crow::HTTPMethod::Post)
+        ([](const crow::request& req){return fsApi(req);});
+    CROW_ROUTE(app,"/api/system")([]{return systemApi();});
     app.bindaddr("127.0.0.1").port(18080).run();
 }

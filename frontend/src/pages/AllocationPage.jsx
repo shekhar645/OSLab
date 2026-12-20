@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import StepPlayer from '../components/StepPlayer'
 import { post } from '../services/api'
 import { Metric, ErrorNotice, PageHeading, EmptyState } from '../components/Shared'
 const sample='alloc P1 200\nalloc P2 300\nalloc P3 100\nfree P1\nalloc P4 120\nfree P2\nalloc P5 250'
@@ -17,7 +18,7 @@ function parseEvents(text,max) {
     return {operation,owner,size:operation==='alloc'?Number(size):0}
   })
 }
-export default function AllocationPage(){
+export default function AllocationPage({active}){
   const [total,setTotal]=useState('1000'),[algo,setAlgo]=useState('FIRST'),[events,setEvents]=useState(sample)
   const [result,setResult]=useState(null),[index,setIndex]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState('')
   function clear(){setResult(null);setIndex(0);setError('')}
@@ -38,7 +39,7 @@ export default function AllocationPage(){
     <div className="results-column"><ErrorNotice error={error}/>
     {step?<section className="panel"><div className="panel-head"><h2>Memory map</h2><span className="quiet">{result.total} units</span></div>
       <div className="metrics"><Metric label="Allocated" value={step.usedMemory}/><Metric label="Free" value={step.freeMemory}/><Metric label="Largest hole" value={step.largestHole}/><Metric label="Fragmented free" value={step.freeMemory-step.largestHole}/></div>
-      <div className="step-control"><button className="secondary small" disabled={index===0} onClick={()=>setIndex(i=>i-1)}>Previous</button><span>Event {index+1} / {result.steps.length}</span><button className="secondary small" disabled={index===result.steps.length-1} onClick={()=>setIndex(i=>i+1)}>Next</button></div>
+      <StepPlayer index={index} count={result.steps.length} onChange={setIndex} caption="Event" active={active}/>
       <p className="event-status"><strong className={step.success?'hit':'fault'}>{step.success?'Success':'Rejected'}</strong> · {step.message}</p>
       <div className="memory-map">{step.blocks.map((b,i)=><div key={i} title={`Address ${b.start}–${b.start+b.size-1}; ${b.owner||'Free'}: ${b.size}`}
         style={{flex:b.size,background:b.owner?colors[owners.indexOf(b.owner)%colors.length]:'#e3e8ed'}} className={'memory-block '+(b.owner?'used':'free')}><strong>{b.owner||'Free'}</strong><small>{b.size}</small></div>)}</div>

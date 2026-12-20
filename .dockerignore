@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/dist
+**/build
+**/*.exe
+**/*.o
+**/*.obj
+**/*.zip
+**/.env
+**/.env.*
+backend/crow_all.h

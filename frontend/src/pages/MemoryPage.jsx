@@ -1,10 +1,11 @@
 import { useState } from 'react'
+import StepPlayer from '../components/StepPlayer'
 import { post, parseSequence } from '../services/api'
 import { Metric, ErrorNotice, PageHeading, EmptyState } from '../components/Shared'
 
 const algorithms=[['FIFO','FIFO'],['LRU','Least Recently Used'],['OPT','Optimal'],['CLOCK','Clock (second chance)']]
 const sample='7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2'
-export default function MemoryPage(){
+export default function MemoryPage({active}){
   const [refs,setRefs]=useState(sample),[frames,setFrames]=useState('3'),[algo,setAlgo]=useState('FIFO')
   const [result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false)
   const [selected,setSelected]=useState(0)
@@ -25,7 +26,7 @@ export default function MemoryPage(){
     {result ? <section className="panel">
       <h2>Replacement results</h2><div className="metrics"><Metric label="Page faults" value={result.faults}/><Metric label="Page hits" value={result.hits}/><Metric label="Hit rate" value={result.hitRate.toFixed(1)} unit="%"/></div>
       <h3>Inspect a reference</h3>
-      <div className="step-control"><button type="button" className="secondary" disabled={selected===0} onClick={()=>setSelected(x=>x-1)}>Previous</button><span>Step {selected+1} / {result.steps.length}</span><button type="button" className="secondary" disabled={selected===result.steps.length-1} onClick={()=>setSelected(x=>x+1)}>Next</button></div>
+      <StepPlayer index={selected} count={result.steps.length} onChange={setSelected} caption="Reference" active={active}/>
       <p>Reference {step.reference} · <span className={step.fault?'fault':'hit'}>{step.fault?'Page fault':'Page hit'}</span>{step.evicted>=0?' · Evicted '+step.evicted:''}</p>
       <div className="frames">{step.frames.map((p,i)=><div className={'frame '+(p===step.reference?'active':'')} key={i}><small>Frame {i+1}</small><strong>{p<0?'—':p}</strong></div>)}</div>
       <h3>Full trace</h3><div className="scroll"><table><thead><tr><th>Step</th><th>Reference</th>{step.frames.map((_,i)=><th key={i}>F{i+1}</th>)}<th>Outcome</th></tr></thead><tbody>{result.steps.map((s,i)=><tr key={i} className={selected===i?'selected':''}><td><button className="secondary small" onClick={()=>setSelected(i)}>{i+1}</button></td><td>{s.reference}</td>{s.frames.map((p,j)=><td key={j}>{p<0?'—':p}</td>)}<td className={s.fault?'fault':'hit'}>{s.fault?'Fault':'Hit'}</td></tr>)}</tbody></table></div>

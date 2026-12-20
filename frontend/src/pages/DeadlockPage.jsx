@@ -1,14 +1,15 @@
 import { useState } from 'react'
+import StepPlayer from '../components/StepPlayer'
 import { post } from '../services/api'
 import { Metric,ErrorNotice,PageHeading,EmptyState } from '../components/Shared'
 const initialA=[[0,1,0],[2,0,0],[3,0,2],[2,1,1],[0,0,2]]
 const initialM=[[7,5,3],[3,2,2],[9,0,2],[2,2,2],[4,3,3]]
 const initialV=[3,3,2]
 const vec=v=>v.join('  ·  ')
-export default function DeadlockPage(){
+export default function DeadlockPage({active}){
   const [a,setA]=useState(initialA),[m,setM]=useState(initialM),[v,setV]=useState(initialV)
-  const [result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false)
-  function clear(){setResult(null);setError('')}
+  const [result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[index,setIndex]=useState(0)
+  function clear(){setResult(null);setError('');setIndex(0)}
   function update(set,i,j,value){set(old=>old.map((row,x)=>x===i?row.map((n,y)=>y===j?value:n):row));clear()}
   function reset(){setA(initialA);setM(initialM);setV(initialV);clear()}
   async function run(e){e.preventDefault();setBusy(true);clear()
@@ -34,7 +35,8 @@ export default function DeadlockPage(){
       <h3>{result.safe?'Safe sequence':'Partial sequence'}</h3><div className="sequence">{result.sequence.length?result.sequence.map((p,i)=><div className="chip" key={p}>{i>0?'→ ':''}P{p+1}</div>):<span>None</span>}</div>
       {!!result.unfinished.length&&<p className="fault">Unfinished: {result.unfinished.map(p=>'P'+(p+1)).join(', ')}</p>}
       <h3>Need matrix (maximum − allocation)</h3><div className="scroll"><table><thead><tr><th>PID</th>{v.map((_,j)=><th key={j}>R{j+1}</th>)}</tr></thead><tbody>{result.need.map((row,i)=><tr key={i}><td>P{i+1}</td>{row.map((x,j)=><td key={j}>{x}</td>)}</tr>)}</tbody></table></div>
-      <h3>Resource release trace</h3><div className="scroll"><table><thead><tr><th>Process</th><th>Work before</th><th>Work after</th></tr></thead><tbody>{result.steps.map(s=><tr key={s.process}><td>P{s.process+1}</td><td>{vec(s.before)}</td><td>{vec(s.after)}</td></tr>)}</tbody></table></div>
+      <h3>Resource release trace</h3>
+      {result.steps.length>0&&<><StepPlayer index={index} count={result.steps.length} onChange={setIndex} caption="Release" active={active}/><p className="trace-highlight" key={index}>P{result.steps[index].process+1} finishes. Available work: {vec(result.steps[index].before)} → {vec(result.steps[index].after)}</p></>}<div className="scroll"><table><thead><tr><th>Process</th><th>Work before</th><th>Work after</th></tr></thead><tbody>{result.steps.map((s,i)=><tr key={s.process} className={i===index?'selected':''}><td>P{s.process+1}</td><td>{vec(s.before)}</td><td>{vec(s.after)}</td></tr>)}</tbody></table></div>
       </section>:!error&&<EmptyState text="Check safety to inspect a safe or unsafe resource state."/>}</div>
     </div>
   </div>
